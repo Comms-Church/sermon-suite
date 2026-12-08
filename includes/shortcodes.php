@@ -400,7 +400,9 @@ function ss_sc_message_list( $atts ) {
     // Current filter from URL (allows topic filter bar to work)
     $current_topic   = !empty($atts['topic'])   ? $atts['topic']   : (isset($_GET['topic'])   ? sanitize_text_field($_GET['topic'])   : '');
     $current_speaker = !empty($atts['speaker']) ? $atts['speaker'] : (isset($_GET['speaker']) ? sanitize_text_field($_GET['speaker']) : '');
-    $current_campus  = !empty($atts['campus'])  ? $atts['campus']  : (isset($_GET['campus'])  ? sanitize_text_field($_GET['campus'])  : '');
+    // A campus= attribute is the site's own setup and always applies; the visitor-
+    // facing ?campus= filter only while campuses are switched on.
+    $current_campus  = !empty($atts['campus'])  ? $atts['campus']  : (isset($_GET['campus']) && ss_campuses_enabled() ? sanitize_text_field($_GET['campus']) : '');
 
     $args = [
         'post_type'      => 'ss_sermon',
@@ -447,7 +449,8 @@ function ss_sc_message_list( $atts ) {
     // Filter bar data
     $topics   = get_terms(['taxonomy'=>'ss_topic',   'hide_empty'=>true, 'orderby'=>'name']);
     $speakers = get_terms(['taxonomy'=>'ss_speaker', 'hide_empty'=>true, 'orderby'=>'name']);
-    $campuses = get_terms(['taxonomy'=>'ss_campus',  'hide_empty'=>true, 'orderby'=>'name']);
+    $campuses = ss_campuses_enabled() ? get_terms(['taxonomy'=>'ss_campus',  'hide_empty'=>true, 'orderby'=>'name']) : [];
+    if ( is_wp_error($campuses) || count($campuses) < 2 ) $campuses = []; // nothing to choose between
 
     ob_start();
     ?>
@@ -628,6 +631,9 @@ function ss_render_sermon_card( $sermon_id, $style = 'list' ) {
                 <?php endif; ?>
                 <?php if ($date) : ?>
                     <span class="gcc-card-date"><?php echo esc_html($date); ?></span>
+                <?php endif; ?>
+                <?php if (ss_campuses_enabled() && ss_site_has_campuses() && ($campus = ss_sermon_campus($sermon_id))) : ?>
+                    <span class="gcc-card-campus"><?php echo esc_html($campus->name); ?></span>
                 <?php endif; ?>
             </div>
             <?php if ($desc && $style === 'list') : ?>

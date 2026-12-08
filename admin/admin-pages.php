@@ -19,7 +19,9 @@ function sermon_suite_admin_menu() {
     add_submenu_page( 'sermon-suite', 'All Series',  'All Series',  'edit_posts',        'edit.php?post_type=ss_series', '' );
     add_submenu_page( 'sermon-suite', 'Add Series',  'Add Series',  'edit_posts',        'ss-add-series',  'ss_render_series_editor' );
     add_submenu_page( 'sermon-suite', 'Categories',  'Categories',  'manage_categories', 'edit-tags.php?taxonomy=ss_series_category&post_type=ss_series', '' );
-    add_submenu_page( 'sermon-suite', 'Campuses',    'Campuses',    'manage_categories', 'edit-tags.php?taxonomy=ss_campus&post_type=ss_series', '' );
+    if ( ss_campuses_enabled() ) {
+        add_submenu_page( 'sermon-suite', 'Campuses',    'Campuses',    'manage_categories', 'edit-tags.php?taxonomy=ss_campus&post_type=ss_series', '' );
+    }
     add_submenu_page( 'sermon-suite', 'Speakers',    'Speakers',    'manage_categories', 'edit-tags.php?taxonomy=ss_speaker&post_type=ss_sermon', '' );
     add_submenu_page( 'sermon-suite', 'Topics',      'Topics',      'manage_categories', 'edit-tags.php?taxonomy=ss_topic&post_type=ss_sermon', '' );
     // Tools
@@ -140,6 +142,11 @@ function sermon_suite_settings_page() {
         update_option('sermon_suite_spotify_auto_sync', !empty($_POST['spotify_auto_sync']) ? '1' : '0');
         ss_spotify_update_schedule();
         update_option('sermon_suite_page_id',         absint($_POST['sermons_page_id'] ?? 0));
+        // Campuses follow what's in use (2+ campuses = on) until someone picks
+        // otherwise. A choice that matches that is stored as "automatic", so
+        // saving Settings before a second campus exists doesn't lock them off.
+        $campuses_on = ! empty($_POST['multi_campus']);
+        update_option('sermon_suite_campuses', $campuses_on === ss_site_has_campuses() ? '' : ($campuses_on ? '1' : '0'));
         $allowed_sizes = [ 'small', 'medium', 'large', 'xlarge' ];
         $size_in = sanitize_key($_POST['text_size'] ?? 'medium');
         update_option('sermon_suite_text_size', in_array($size_in, $allowed_sizes, true) ? $size_in : 'medium');
@@ -328,6 +335,20 @@ function sermon_suite_settings_page() {
                         <p class="description">
                             The page containing <code>[ss_sermon_archive]</code>.
                             Used for "← All Series" back links on series and sermon pages.
+                        </p>
+                    </td>
+                </tr>
+                <tr>
+                    <th>Campuses</th>
+                    <td>
+                        <label>
+                            <input type="checkbox" name="multi_campus" id="ss-multi-campus" value="1" <?php checked( ss_campuses_enabled() ); ?> />
+                            This church has more than one campus
+                        </label>
+                        <p class="description">
+                            Adds a campus to each sermon, campus filters on the library and series pages, and links
+                            between each campus's version of the same message. Leave it off for a single-campus church
+                            and campus options stay out of the way everywhere. Turning it off hides campuses; it doesn't delete them.
                         </p>
                     </td>
                 </tr>

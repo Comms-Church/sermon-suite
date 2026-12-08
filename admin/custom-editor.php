@@ -161,12 +161,11 @@ function ss_ajax_save_sermon() {
         wp_set_post_terms($post_id, array_filter($ids), $tax);
     }
 
-    // Campus
-    $campus_id = absint($_POST['sermon_campus'] ?? 0);
-    if ($campus_id) {
-        wp_set_post_terms($post_id, [$campus_id], 'ss_campus');
-    } else {
-        wp_set_post_terms($post_id, [], 'ss_campus');
+    // Campus. Only when the editor showed the field: with campuses switched off
+    // it isn't sent, and a campus stored earlier is kept rather than wiped.
+    if (isset($_POST['sermon_campus'])) {
+        $campus_id = absint($_POST['sermon_campus']);
+        wp_set_post_terms($post_id, $campus_id ? [$campus_id] : [], 'ss_campus');
     }
 
     wp_send_json_success(['post_id'=>$post_id,'edit_url'=>admin_url('admin.php?page=ss-edit-sermon&post_id='.$post_id),'message'=>'Sermon saved.']);
@@ -203,12 +202,10 @@ function ss_ajax_save_series() {
         wp_set_post_terms($post_id, [], 'ss_series_category');
     }
 
-    // Campus
-    $campus_id = absint($_POST['series_campus'] ?? 0);
-    if ($campus_id) {
-        wp_set_post_terms($post_id, [$campus_id], 'ss_campus');
-    } else {
-        wp_set_post_terms($post_id, [], 'ss_campus');
+    // Campus, as for sermons: only when the field was shown.
+    if (isset($_POST['series_campus'])) {
+        $campus_id = absint($_POST['series_campus']);
+        wp_set_post_terms($post_id, $campus_id ? [$campus_id] : [], 'ss_campus');
     }
 
     wp_send_json_success(['post_id'=>$post_id,'edit_url'=>admin_url('admin.php?page=ss-edit-series&post_id='.$post_id),'message'=>'Series saved.']);
@@ -519,7 +516,8 @@ function ss_render_sermon_editor() {
                     </div>
                 </div>
 
-                <!-- Campus -->
+                <!-- Campus (only while campuses are switched on in Settings) -->
+                <?php if ( ss_campuses_enabled() ) : ?>
                 <?php
                 $all_campuses    = get_terms(['taxonomy'=>'ss_campus','hide_empty'=>false,'orderby'=>'name']);
                 $current_campuses = $is_edit ? wp_get_post_terms($post_id, 'ss_campus', ['fields'=>'ids']) : [];
@@ -545,8 +543,28 @@ function ss_render_sermon_editor() {
                             </p>
                             <?php endif; ?>
                         </div>
+                        <?php /* What the sermon page will cross-link, so a wrong or missing
+                                 match is visible here rather than discovered by visitors. */ ?>
+                        <?php if ($is_edit && $current_campus_id && count($all_campuses) > 1) :
+                            $other_campuses = ss_get_other_campus_versions($post_id); ?>
+                        <div class="gcc-field ss-ed-campus-links" style="margin-top:10px;font-size:0.8rem;">
+                            <?php if ($other_campuses) : ?>
+                            <strong>Also at</strong>
+                            <ul style="margin:4px 0 0;padding-left:16px;">
+                                <?php foreach ($other_campuses as $v) : ?>
+                                <li><?php echo esc_html($v['campus']->name); ?>:
+                                    <a href="<?php echo esc_url( admin_url('admin.php?page=ss-edit-sermon&post_id=' . $v['post']->ID) ); ?>"><?php echo esc_html( get_the_title($v['post']) ); ?></a></li>
+                                <?php endforeach; ?>
+                            </ul>
+                            <?php else : ?>
+                            <span style="color:#888;">Not linked to another campus yet. Sermons link up when their titles match and their dates are within two days of each other.</span>
+                            <?php endif; ?>
+                        </div>
+                        <?php endif; ?>
                     </div>
                 </div>
+
+                <?php endif; ?>
 
                 <!-- Sermon Shots -->
                 <div class="gcc-sidebar-card">
@@ -859,16 +877,18 @@ function ss_render_sermon_editor() {
                 res_urls.push(  $(this).find('[name="res_url[]"]').val()  ||'');
                 res_types.push( $(this).find('[name="res_type[]"]').val() ||'link');
             });
-            $.post(ajaxurl, {
+            // Campus only when its field is shown (campuses switched on), so saving
+            // with campuses off leaves a stored campus alone.
+            $.post(ajaxurl, $.extend({
                 action:'ss_save_sermon', nonce:'<?php echo wp_create_nonce("ss_custom_editor"); ?>',
                 post_id:$('#gcc-post-id').val(), title:$('#gcc-title').val(), content:$('#gcc-content').val(),
                 status:$('#gcc-status').val(), youtube_id:$('#gcc-youtube').val(), spotify_url:$('#gcc-spotify').val(), sermon_date:$('#gcc-date').val(),
                 series_id:$('#gcc-series').val(), series_order:$('#gcc-order').val(),
                 scripture_ref:$('#gcc-scr-ref').val(), scripture_url:$('#gcc-scr-url').val(),
-                sermon_notes:$('#gcc-notes').val(), ss_topics:$('#gcc-topics').val(), ss_speakers:$('#gcc-speakers').val(), sermon_campus:$('#gcc-sermon-campus').val()||0,
+                sermon_notes:$('#gcc-notes').val(), ss_topics:$('#gcc-topics').val(), ss_speakers:$('#gcc-speakers').val(),
                 discussion_guide:$('#gcc-guide').val(), transcript:$('#gcc-transcript').val(), shots_video_id:$('#gcc-shots-video-id').val(),
                 res_label:res_labels, res_url:res_urls, res_type:res_types
-            }, function(res){
+            }, $('#gcc-sermon-campus').length ? { sermon_campus:$('#gcc-sermon-campus').val()||0 } : {}), function(res){
                 btn.prop('disabled',false).text('Save Sermon');
                 if (res.success) {
                     dirty=false;
@@ -1111,7 +1131,8 @@ function ss_render_series_editor() {
                     </div>
                 </div>
 
-                <!-- Campus -->
+                <!-- Campus (only while campuses are switched on in Settings) -->
+                <?php if ( ss_campuses_enabled() ) : ?>
                 <div class="gcc-sidebar-card">
                     <div class="gcc-sidebar-card-header">Campus</div>
                     <div class="gcc-sidebar-card-body">
@@ -1140,6 +1161,7 @@ function ss_render_series_editor() {
                         </div>
                     </div>
                 </div>
+                <?php endif; ?>
 
                 <!-- Options -->
                 <div class="gcc-sidebar-card">
@@ -1220,16 +1242,15 @@ function ss_render_series_editor() {
         // Save
         $('#gcc-save-btn').on('click', function(){
             $(this).prop('disabled',true).text('Saving…');
-            $.post(ajaxurl,{
+            $.post(ajaxurl, $.extend({
                 action:'ss_save_series', nonce:'<?php echo wp_create_nonce("ss_custom_editor"); ?>',
                 post_id:$('#gcc-post-id').val(), title:$('#gcc-title').val(), content:$('#gcc-content').val(),
                 status:$('#gcc-status').val(), start_date:$('#gcc-start').val(), end_date:$('#gcc-end').val(),
                 image_sm:$('#gcc-img-sm').val(), image_lg:$('#gcc-img-lg').val(),
                 featured:$('#gcc-featured').is(':checked')?'1':'0',
                 yt_playlist:$('#gcc-playlist').val(),
-                series_category:$('#gcc-series-category').val(),
-                series_campus:$('#gcc-series-campus').val()||0
-            }, function(res){
+                series_category:$('#gcc-series-category').val()
+            }, $('#gcc-series-campus').length ? { series_campus:$('#gcc-series-campus').val()||0 } : {}), function(res){
                 $('#gcc-save-btn').prop('disabled',false).text('Save Series');
                 if (res.success){
                     dirty=false;

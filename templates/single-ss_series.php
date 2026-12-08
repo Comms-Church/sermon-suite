@@ -10,8 +10,14 @@ while ( have_posts() ) : the_post();
     $img_lg    = ss_get_series_image($series_id, 'lg');
     $start     = get_post_meta($series_id, '_ss_series_start_date', true);
     $end       = get_post_meta($series_id, '_ss_series_end_date',   true);
-    $sermons   = ss_get_series_sermons($series_id);
     $topics    = wp_get_post_terms($series_id, 'ss_topic', ['fields' => 'all']);
+
+    // A series several campuses share lists every campus's version of each
+    // message; ?campus= narrows it to one campus (plus sermons for all campuses).
+    $campuses       = ss_campuses_enabled() ? ss_series_campuses($series_id) : [];
+    $current_campus = ss_requested_campus($series_id);
+    $sermons = ss_get_series_sermons($series_id, $current_campus ? $current_campus->term_id : 0);
+    ss_link_campus($current_campus);
     ?>
     <main class="gcc-single-series" id="gcc-main">
         <div class="gcc-series-body gcc-single-wrap">
@@ -54,6 +60,16 @@ while ( have_posts() ) : the_post();
             <?php if (!empty($sermons)) : ?>
             <div class="sermon-suite-in-series">
                 <h2 class="gcc-section-heading">Messages in This Series</h2>
+                <?php if (count($campuses) > 1) : ?>
+                <nav class="ss-campus-filter" aria-label="Filter messages by campus">
+                    <a href="<?php echo esc_url( remove_query_arg('campus') ); ?>"
+                       class="gcc-tag<?php echo $current_campus ? '' : ' active'; ?>"<?php echo $current_campus ? '' : ' aria-current="page"'; ?>>All Campuses</a>
+                    <?php foreach ($campuses as $c) : $on = $current_campus && $current_campus->term_id === $c->term_id; ?>
+                    <a href="<?php echo esc_url( add_query_arg('campus', $c->slug) ); ?>"
+                       class="gcc-tag<?php echo $on ? ' active' : ''; ?>"<?php echo $on ? ' aria-current="page"' : ''; ?>><?php echo esc_html($c->name); ?></a>
+                    <?php endforeach; ?>
+                </nav>
+                <?php endif; ?>
                 <div class="gcc-sermon-list">
                     <?php foreach ($sermons as $sermon) :
                         ss_render_sermon_card($sermon->ID, 'list');
@@ -67,6 +83,7 @@ while ( have_posts() ) : the_post();
         </div>
     </main>
     <?php
+    ss_link_campus(null);
 endwhile;
 
 get_footer();

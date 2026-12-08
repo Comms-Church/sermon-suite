@@ -103,8 +103,12 @@ function ss_bible_gateway_url( $ref, $version = 'NIV' ) {
 
 /**
  * Get all sermons belonging to a series, sorted by series order then date.
+ *
+ * With $campus_id, only that campus's sermons plus those with no campus (the
+ * editor's "All Campuses"): a series shared by several campuses then reads as
+ * one campus's run of messages instead of every campus's versions interleaved.
  */
-function ss_get_series_sermons( $series_id ) {
+function ss_get_series_sermons( $series_id, $campus_id = 0 ) {
     $args = [
         'post_type'      => 'ss_sermon',
         'posts_per_page' => -1,
@@ -119,7 +123,153 @@ function ss_get_series_sermons( $series_id ) {
         'orderby'  => 'meta_value_num',
         'order'    => 'ASC',
     ];
-    return get_posts($args);
+    $sermons = get_posts($args);
+    if ( ! $campus_id ) return $sermons;
+    return array_values( array_filter( $sermons, function ( $s ) use ( $campus_id ) {
+        $campus = ss_sermon_campus( $s->ID );
+        return ! $campus || $campus->term_id === (int) $campus_id;
+    } ) );
+}
+
+/**
+ * A sermon's campus, or null when it is for all campuses.
+ */
+function ss_sermon_campus( $sermon_id ) {
+    $terms = get_the_terms( $sermon_id, 'ss_campus' );
+    return ( $terms && ! is_wp_error( $terms ) ) ? $terms[0] : null;
+}
+
+/**
+ * The distinct campuses among a series' sermons, by name.
+ */
+function ss_series_campuses( $series_id ) {
+    static $cache = [];
+    if ( isset( $cache[ $series_id ] ) ) return $cache[ $series_id ];
+    $campuses = [];
+    foreach ( ss_get_series_sermons( $series_id ) as $s ) {
+        $c = ss_sermon_campus( $s->ID );
+        if ( $c ) $campuses[ $c->term_id ] = $c;
+    }
+    uasort( $campuses, function ( $a, $b ) { return strcasecmp( $a->name, $b->name ); } );
+    return $cache[ $series_id ] = array_values( $campuses );
+}
+
+/**
+ * A series' URL, filtered to a campus when the series is shared by several, so
+ * "Back to the series" lands on the visitor's own campus's messages.
+ */
+function ss_series_url( $series_id, $campus = null ) {
+    $url = get_permalink( $series_id );
+    if ( $campus && count( ss_series_campuses( $series_id ) ) > 1 ) {
+        $url = add_query_arg( 'campus', $campus->slug, $url );
+    }
+    return $url;
+}
+
+/**
+ * The campus a visitor picked (?campus=) for a series several campuses share,
+ * or null: when campuses are off, the series has one campus, or no match.
+ */
+function ss_requested_campus( $series_id ) {
+    if ( ! ss_campuses_enabled() || ! isset( $_GET['campus'] ) ) return null;
+    $campuses = ss_series_campuses( $series_id );
+    if ( count( $campuses ) < 2 ) return null;
+    $want = sanitize_title( wp_unslash( $_GET['campus'] ) );
+    foreach ( $campuses as $c ) {
+        if ( $c->slug === $want ) return $c;
+    }
+    return null;
+}
+
+/**
+ * While one campus's view of a shared series is on screen, links to sermons
+ * for all campuses (no campus of their own) carry ?campus=, so their page keeps
+ * that campus's run of the series: its position, previous and next. Pass null
+ * to stop.
+ */
+function ss_link_campus( $campus ) {
+    $GLOBALS['ss_link_campus'] = $campus;
+}
+add_filter( 'post_type_link', function ( $url, $post ) {
+    $campus = $GLOBALS['ss_link_campus'] ?? null;
+    if ( ! $campus || $post->post_type !== 'ss_sermon' || ss_sermon_campus( $post->ID ) ) return $url;
+    return add_query_arg( 'campus', $campus->slug, $url );
+}, 10, 2 );
+
+/**
+ * Whether campuses are switched on (Settings → "This church has more than one
+ * campus"). Off hides every campus option, filter and label, so a one-campus
+ * church never trips over them; campus data already stored is kept. Until the
+ * setting is saved it follows the content: on once sermons sit at 2+ campuses.
+ */
+function ss_campuses_enabled() {
+    $opt = get_option( 'sermon_suite_campuses', '' );
+    return $opt === '' ? ss_site_has_campuses() : $opt === '1';
+}
+
+/**
+ * Whether the site has sermons at more than one campus, i.e. whether a
+ * sermon's campus is worth showing to visitors at all.
+ */
+function ss_site_has_campuses() {
+    static $has = null;
+    if ( $has === null ) {
+        $has = (int) wp_count_terms( [ 'taxonomy' => 'ss_campus', 'hide_empty' => true ] ) > 1;
+    }
+    return $has;
+}
+
+/**
+ * A title reduced to what identifies the message: "The Glory of God (Part 2)"
+ * and "glory of god – part 2" are the same message preached at two campuses.
+ */
+function ss_title_key( $title ) {
+    $t = remove_accents( wp_strip_all_tags( html_entity_decode( $title, ENT_QUOTES, 'UTF-8' ) ) );
+    // Letters and digits in any script, so a Korean or Chinese title keys too.
+    $t = trim( preg_replace( '/[^\p{L}\p{N}]+/u', ' ', ( function_exists( 'mb_strtolower' ) ? mb_strtolower( $t, 'UTF-8' ) : strtolower( $t ) ) ) );
+    return preg_replace( '/^the /', '', $t );
+}
+
+/**
+ * The same message preached at other campuses: published sermons whose titles
+ * match (by ss_title_key) within two days of this one, so a Saturday campus
+ * and a Sunday campus pair up. One per campus, by campus name. Computed on
+ * each request rather than stored, so fixing a title or date fixes the links.
+ *
+ * @return array[] Each [ 'campus' => WP_Term, 'post' => WP_Post ].
+ */
+function ss_get_other_campus_versions( $sermon_id ) {
+    static $cache = [];
+    if ( isset( $cache[ $sermon_id ] ) ) return $cache[ $sermon_id ];
+
+    $campus = ss_sermon_campus( $sermon_id );
+    $when   = strtotime( (string) get_post_meta( $sermon_id, '_ss_sermon_date', true ) );
+    $key    = ss_title_key( get_post_field( 'post_title', $sermon_id ) );
+    if ( ! $campus || ! $when || $key === '' ) return $cache[ $sermon_id ] = [];
+
+    $candidates = get_posts([
+        'post_type'      => 'ss_sermon',
+        'post_status'    => 'publish',
+        'posts_per_page' => 50,
+        'post__not_in'   => [ $sermon_id ],
+        'meta_query'     => [[
+            'key'     => '_ss_sermon_date',
+            'value'   => [ gmdate( 'Y-m-d', $when - 2 * DAY_IN_SECONDS ), gmdate( 'Y-m-d', $when + 2 * DAY_IN_SECONDS ) ],
+            'compare' => 'BETWEEN',
+            'type'    => 'DATE',
+        ]],
+        'tax_query'      => [[ 'taxonomy' => 'ss_campus', 'operator' => 'EXISTS' ]],
+    ]);
+
+    $found = [];
+    foreach ( $candidates as $c ) {
+        $cc = ss_sermon_campus( $c->ID );
+        if ( ! $cc || $cc->term_id === $campus->term_id || isset( $found[ $cc->term_id ] ) ) continue;
+        if ( ss_title_key( $c->post_title ) !== $key ) continue;
+        $found[ $cc->term_id ] = [ 'campus' => $cc, 'post' => $c ];
+    }
+    uasort( $found, function ( $a, $b ) { return strcasecmp( $a['campus']->name, $b['campus']->name ); } );
+    return $cache[ $sermon_id ] = array_values( $found );
 }
 
 /**

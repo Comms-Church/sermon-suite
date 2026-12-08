@@ -1117,6 +1117,50 @@
 .ss-byline-sep { opacity: 0.4; }
 .ss-byline-speaker { font-weight: 600; color: var(--gcc-text); }
 
+/* This message by campus: the current campus filled, the others link to their
+   own version of the message. */
+.ss-campus-switch {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin: -4px 0 18px;
+}
+.ss-campus-switch-label {
+    margin-right: 4px;
+    font-size: calc(var(--gcc-fs, 17px) * 0.72);
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--gcc-text-muted);
+}
+.ss-campus-pill {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    box-sizing: border-box;
+    min-height: 2rem;
+    padding: 4px 14px;
+    border-radius: var(--gcc-radius-pill);
+    border: 1.5px solid var(--gcc-border);
+    background: var(--gcc-surface);
+    font-size: calc(var(--gcc-fs, 17px) * 0.82);
+    font-weight: 600;
+    color: var(--gcc-text);
+    text-decoration: none;
+    transition: var(--gcc-transitions);
+}
+.ss-campus-pill::after { content: ""; position: absolute; inset: -6px -2px; }  /* finger-sized hit area */
+a.ss-campus-pill:hover { border-color: var(--gcc-accent); color: var(--gcc-accent); text-decoration: none; }
+.ss-campus-pill.is-current {
+    background: var(--gcc-accent);
+    border-color: var(--gcc-accent);
+    color: var(--gcc-button-text, #fff);
+}
+
+/* Campus filter above a shared series' messages. */
+.ss-campus-filter { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 20px; }
+
 /* Description */
 .ss-sermon-desc {
     font-size: calc(var(--gcc-fs, 17px) * 1.1);

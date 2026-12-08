@@ -13,34 +13,46 @@ while ( have_posts() ) : the_post();
     $scrip_url   = get_post_meta($sermon_id, '_ss_scripture_url', true);
     $resources   = ss_get_sermon_resources($sermon_id);
     $date        = ss_format_sermon_date( get_post_meta($sermon_id, '_ss_sermon_date', true) );
-    $order       = (int) get_post_meta($sermon_id, '_ss_series_order', true);
     $speakers    = wp_get_post_terms($sermon_id, 'ss_speaker', ['fields' => 'names']);
     $topics      = wp_get_post_terms($sermon_id, 'ss_topic',   ['fields' => 'all']);
     $notes       = get_post_meta($sermon_id, '_ss_sermon_notes', true);
     $guide       = get_post_meta($sermon_id, '_ss_discussion_guide', true);
     $transcript  = get_post_meta($sermon_id, '_ss_transcript', true);
 
+    // Campus: the same message at other campuses, and this campus's view of a
+    // series that several campuses share. Nothing campus-related when campuses
+    // are switched off in Settings.
+    $campus         = ss_campuses_enabled() ? ss_sermon_campus($sermon_id) : null;
+    $other_campuses = $campus ? ss_get_other_campus_versions($sermon_id) : [];
+    // A sermon for all campuses takes the visitor's campus from ?campus=, which
+    // links from that campus's series view carry, so its place in the series
+    // and its previous / next stay on that campus.
+    $view_campus    = $campus ?: ( $series_id ? ss_requested_campus($series_id) : null );
+    if ( $view_campus && count( ss_series_campuses($series_id) ) > 1 ) ss_link_campus($view_campus);
+
     // Series data
     $series       = $series_id ? get_post($series_id) : null;
     $series_title = $series ? get_the_title($series) : '';
-    $series_count = $series_id ? count(ss_get_series_sermons($series_id)) : 0;
+    $series_url   = $series_id ? ss_series_url($series_id, $view_campus) : '';
+    $siblings     = $series_id ? ss_get_series_sermons($series_id, $view_campus ? $view_campus->term_id : 0) : [];
+    $series_count = count($siblings);
 
-    // Prev / next within series
-    $prev = null; $next = null;
-    $siblings = $series_id ? ss_get_series_sermons($series_id) : [];
-    if ( $series_id && $order ) {
-        foreach ( $siblings as $sib ) {
-            $o = (int) get_post_meta($sib->ID, '_ss_series_order', true);
-            if ( $o === $order - 1 ) $prev = $sib;
-            if ( $o === $order + 1 ) $next = $sib;
-        }
+    // Position, prev and next by place in this campus's list rather than raw
+    // series order, which interleaves every campus's versions.
+    $pos = 0; $prev = null; $next = null;
+    foreach ( $siblings as $i => $sib ) {
+        if ( (int) $sib->ID !== (int) $sermon_id ) continue;
+        $pos  = $i + 1;
+        $prev = $siblings[ $i - 1 ] ?? null;
+        $next = $siblings[ $i + 1 ] ?? null;
+        break;
     }
     ?>
     <main class="ss-sermon-page" id="ss-main">
         <div class="ss-sermon-wrap">
 
             <!-- Back link -->
-            <a href="<?php echo $series_id ? esc_url(get_permalink($series_id)) : esc_url(sermon_suite_archive_url()); ?>"
+            <a href="<?php echo $series_id ? esc_url($series_url) : esc_url(sermon_suite_archive_url()); ?>"
                class="ss-back-link">
                 <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M10 3L5 8l5 5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
                 <?php echo $series_id ? 'Back to ' . esc_html($series_title) : 'All Messages'; ?>
@@ -55,7 +67,7 @@ while ( have_posts() ) : the_post();
                     <!-- Title first, then the video (wayfinding: what am I watching?) -->
                     <?php if ($series) : ?>
                     <p class="ss-sermon-kicker">
-                        <a href="<?php echo esc_url(get_permalink($series_id)); ?>"><?php echo esc_html($series_title); ?></a><?php if ($order && $series_count) : ?> <span class="ss-byline-sep">·</span> Message <?php echo (int) $order; ?> of <?php echo (int) $series_count; ?><?php endif; ?>
+                        <a href="<?php echo esc_url($series_url); ?>"><?php echo esc_html($series_title); ?></a><?php if ($pos) : ?> <span class="ss-byline-sep">·</span> Message <?php echo (int) $pos; ?> of <?php echo (int) $series_count; ?><?php endif; ?>
                     </p>
                     <?php endif; ?>
                     <!-- Title + byline -->
@@ -69,6 +81,24 @@ while ( have_posts() ) : the_post();
                             <span class="ss-byline-date"><?php echo esc_html($date); ?></span>
                         <?php endif; ?>
                     </div>
+
+                    <?php /* Each campus's version is its own sermon (its own notes and
+                             description), so these are links, not tabs. */ ?>
+                    <?php if ($campus && ($other_campuses || ss_site_has_campuses())) :
+                        $versions = array_merge([[ 'campus' => $campus, 'post' => null ]], $other_campuses);
+                        usort($versions, function ($a, $b) { return strcasecmp($a['campus']->name, $b['campus']->name); });
+                    ?>
+                    <nav class="ss-campus-switch" aria-label="This message by campus">
+                        <span class="ss-campus-switch-label">Campus</span>
+                        <?php foreach ($versions as $v) : ?>
+                            <?php if ($v['post']) : ?>
+                            <a href="<?php echo esc_url(get_permalink($v['post'])); ?>" class="ss-campus-pill"><?php echo esc_html($v['campus']->name); ?></a>
+                            <?php else : ?>
+                            <span class="ss-campus-pill is-current" aria-current="page"><?php echo esc_html($v['campus']->name); ?></span>
+                            <?php endif; ?>
+                        <?php endforeach; ?>
+                    </nav>
+                    <?php endif; ?>
 
                     <!-- Video -->
                     <?php if ($youtube_id) : ?>
@@ -153,7 +183,7 @@ while ( have_posts() ) : the_post();
                     <?php if ($prev || $next) : ?>
                     <nav class="ss-series-nav" aria-label="Series navigation">
                         <?php if ($prev) : ?>
-                        <a href="<?php echo get_permalink($prev->ID); ?>" class="ss-nav-card ss-nav-prev">
+                        <a href="<?php echo esc_url(get_permalink($prev->ID)); ?>" class="ss-nav-card ss-nav-prev">
                             <span class="ss-nav-label">
                                 <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true"><path d="M9 2.5L4.5 7 9 11.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
                                 Previous
@@ -164,7 +194,7 @@ while ( have_posts() ) : the_post();
                         <div></div>
                         <?php endif; ?>
                         <?php if ($next) : ?>
-                        <a href="<?php echo get_permalink($next->ID); ?>" class="ss-nav-card ss-nav-next">
+                        <a href="<?php echo esc_url(get_permalink($next->ID)); ?>" class="ss-nav-card ss-nav-next">
                             <span class="ss-nav-label">
                                 Next
                                 <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true"><path d="M5 2.5L9.5 7 5 11.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -182,10 +212,7 @@ while ( have_posts() ) : the_post();
                 <div class="ss-sermon-sidebar">
 
                     <!-- Messages in this series -->
-                    <?php if ($series && $siblings) :
-                        $pos = 0;
-                        foreach ($siblings as $i => $sib) { if ((int) $sib->ID === (int) $sermon_id) { $pos = $i + 1; break; } }
-                    ?>
+                    <?php if ($series && $siblings) : ?>
                     <nav class="ss-sidebar-card ss-series-card" aria-labelledby="ss-series-list-head">
                         <div class="ss-sidebar-card-head" id="ss-series-list-head">
                             Messages in This Series
@@ -211,7 +238,7 @@ while ( have_posts() ) : the_post();
                             </li>
                             <?php endforeach; ?>
                         </ol>
-                        <a href="<?php echo esc_url(get_permalink($series_id)); ?>" class="ss-view-series-link">View full series</a>
+                        <a href="<?php echo esc_url($series_url); ?>" class="ss-view-series-link">View full series</a>
                     </nav>
                     <?php endif; ?>
 
@@ -295,6 +322,7 @@ while ( have_posts() ) : the_post();
         </div><!-- .ss-sermon-wrap -->
     </main>
     <?php
+    ss_link_campus(null);
 endwhile;
 
 get_footer();

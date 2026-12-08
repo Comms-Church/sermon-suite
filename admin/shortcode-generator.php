@@ -73,6 +73,7 @@ function sermon_suite_shortcode_generator_page() {
                                 ?>
                             </select>
                         </div>
+                        <?php if ( ss_campuses_enabled() ) : ?>
                         <div class="gcc-sc-field">
                             <label>Filter by Campus</label>
                             <select data-param="campus" data-sc="ss_sermon_archive">
@@ -85,6 +86,7 @@ function sermon_suite_shortcode_generator_page() {
                                 ?>
                             </select>
                         </div>
+                        <?php endif; ?>
                         <div class="gcc-sc-field">
                             <label>Featured Series First</label>
                             <select data-param="featured_first" data-sc="ss_sermon_archive">
@@ -250,6 +252,7 @@ function sermon_suite_shortcode_generator_page() {
                                 <option value="50">50</option>
                             </select>
                         </div>
+                        <?php if ( ss_campuses_enabled() ) : ?>
                         <div class="gcc-sc-field">
                             <label>Filter by Campus</label>
                             <select data-param="campus" data-sc="ss_message_list">
@@ -262,6 +265,7 @@ function sermon_suite_shortcode_generator_page() {
                                 ?>
                             </select>
                         </div>
+                        <?php endif; ?>
                         <div class="gcc-sc-field">
                             <label>Filter by Topic</label>
                             <select data-param="topic" data-sc="ss_message_list">

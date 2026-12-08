@@ -16,6 +16,7 @@ This plugin is free so churches can spend less on their websites. If you use it 
 - YouTube video embedding with thumbnail preview
 - Bible book/chapter/verse picker with auto-generated Bible Gateway links
 - Topic filtering, speaker tagging, scripture indexing
+- Multi-campus: each campus's version of a message cross-linked, campus views of a shared series
 - Downloadable resources (PDFs, devotionals, notes, links) per sermon
 - Series-first archive with grid and list layouts
 - Latest Message hero banner — auto-updates every Sunday
@@ -93,6 +94,17 @@ Base URL: `https://yoursite.com/wp-json/sermon-suite/v1/`
 ## Brand Colors
 
 **Sermons → Settings → Brand Colors** — seven color pickers with a live preview card. Changes apply instantly to the front end via CSS variables.
+
+---
+
+## Multiple Campuses
+
+Each campus publishes its own version of a message (own speaker, notes, description) as its own sermon, into one shared series. There are no tabs. Versions are **cross-linked, not merged**: a sermon page shows a Campus row linking to the other campuses' versions.
+
+- **Matching is computed per request, never stored.** The titles must match after `ss_title_key()` normalizes them (letters and digits in any script, lowercased, punctuation and a leading "The" dropped), the dates must be within two days of each other, and the campuses must differ. Fixing a title or date fixes the link. The editor's Campus box shows what matched ("Also at"), so a miss is visible there.
+- **Shared series.** `?campus=` narrows a series to one campus plus all-campus sermons. Position, Previous/Next and "Message X of Y" come from that list, not the raw `_ss_series_order`. Links into all-campus sermons carry `?campus=`, so a simulcast week keeps the visitor on their campus.
+- **Publish API.** With `campus`, only that campus's sermon (or one with no campus yet) counts as the same sermon, so the second campus never overwrites the first. Sermons published into a series get numbered by date.
+- **Settings → "This church has more than one campus".** Automatic by default: on once sermons sit at two or more campuses. When off, every campus option, filter and label is hidden, and nothing is deleted (saving a sermon keeps its campus). A choice that matches the automatic state is stored as automatic, so saving Settings before a second campus exists doesn't lock campuses off.
 
 ---
 

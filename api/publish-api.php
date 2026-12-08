@@ -24,7 +24,9 @@ if ( ! defined( 'ABSPATH' ) ) exit;
  * leaves whatever the church has since edited alone. post_content is the one
  * exception: it is written on create only, never overwritten on update, since
  * the sermon body is the field most likely to be edited in the admin. Supplying
- * a new date re-dates the post so it reshuffles into place.
+ * a new date re-dates the post so it reshuffles into place. With a campus, only
+ * that campus's sermon (or one with no campus yet) counts as the same sermon,
+ * so each campus can publish its own version of a message.
  */
 
 add_action( 'rest_api_init', 'sermon_suite_register_publish_route' );
@@ -41,14 +43,30 @@ function sermon_suite_register_publish_route() {
  * Find an existing sermon by title, the same get_posts() shape the importer
  * uses for skip_existing, disambiguating on _ss_sermon_date when more than one
  * sermon shares a title.
+ *
+ * With a campus, a sermon at a different campus is never a match: each campus
+ * of a multi-campus church publishes its own version of the same message, and
+ * the second campus must not overwrite the first. A sermon at that campus is
+ * preferred; one with no campus yet is the fallback.
  */
-function ss_find_existing_sermon( $title, $date = '' ) {
+function ss_find_existing_sermon( $title, $date = '', $campus = '' ) {
     $matches = get_posts([
         'post_type'      => 'ss_sermon',
         'title'          => $title,
         'posts_per_page' => -1,
         'post_status'    => 'any',
     ]);
+    if ( $matches && $campus ) {
+        // term_exists() matches by name or slug, as wp_set_post_terms() does below.
+        $term = term_exists( $campus, 'ss_campus' );
+        $here = $none = [];
+        foreach ( $matches as $m ) {
+            $c = ss_sermon_campus( $m->ID );
+            if ( ! $c ) $none[] = $m;
+            elseif ( $term && $c->term_id === (int) $term['term_id'] ) $here[] = $m;
+        }
+        $matches = $here ?: $none;
+    }
     if ( ! $matches ) return null;
     if ( count($matches) === 1 ) return $matches[0];
 
@@ -85,7 +103,7 @@ function ss_rest_publish_sermon( WP_REST_Request $request ) {
     $long  = $field('long_description');
     $short = $field('short_description');
 
-    $existing = ss_find_existing_sermon( $title, $date ?: '' );
+    $existing = ss_find_existing_sermon( $title, $date ?: '', $field('campus') ?: '' );
 
     if ( $existing ) {
         $status  = 'updated';
@@ -163,7 +181,16 @@ function ss_rest_publish_sermon( WP_REST_Request $request ) {
             'post_status' => 'publish',
         ], true);
         if ( $series_id && ! is_wp_error($series_id) ) {
+            // A sermon needs a position to be listed in its series at all
+            // (ss_get_series_sermons orders by it). Number it by date, the way
+            // Bulk Edit does, unless it already has a place in this series.
+            if ( (int) get_post_meta($post_id, '_ss_series_id', true) !== (int) $series_id ) {
+                delete_post_meta($post_id, '_ss_series_order');
+            }
             update_post_meta($post_id, '_ss_series_id', (int)$series_id);
+            if ( ! (int) get_post_meta($post_id, '_ss_series_order', true) ) {
+                ss_list_renumber_series( (int) $series_id );
+            }
         }
     }
 
