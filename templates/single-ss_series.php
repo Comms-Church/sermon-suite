@@ -22,7 +22,7 @@ while ( have_posts() ) : the_post();
     <main class="gcc-single-series" id="gcc-main">
         <div class="gcc-series-body gcc-single-wrap">
 
-            <a href="<?php echo esc_url( sermon_suite_archive_url() ); ?>" class="ss-back-link"><?php echo ss_icon( 'arrow-left', 12 ); ?> All Series</a>
+            <a href="<?php $back_campus = ss_visitor_campus(); echo esc_url( $back_campus ? add_query_arg( 'campus', $back_campus->slug, sermon_suite_archive_url() ) : sermon_suite_archive_url() ); ?>" class="ss-back-link"><?php echo ss_icon( 'arrow-left', 12 ); ?> All Series</a>
 
             <?php /* Artwork in its own frame beside the title — series art usually
                      carries its own title type, so nothing is laid over it. */ ?>

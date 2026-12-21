@@ -172,8 +172,9 @@ test('each campus publishes its own version, and the versions cross-link', async
   await page.locator('#bulk-edit #bulk_edit').click();
   await page.waitForLoadState('networkidle');
 
-  // Browse as a visitor would, in a fresh tab: after the Bulk Edit screen this
-  // headless tab stops producing animation frames, which stalls every click.
+  // Browse as a visitor would, in a fresh tab: after the Bulk Edit screen, or
+  // after following a link, a headless tab stops producing animation frames,
+  // which stalls every later click in it.
   const visitor = await page.context().newPage();
 
   // North's week 2: South's version linked, North's own run of the series.
@@ -194,13 +195,15 @@ test('each campus publishes its own version, and the versions cross-link', async
   await expect(visitor.locator('.ss-campus-switch .is-current')).toHaveText(south);
   await expect(visitor.locator('.ss-campus-switch a.ss-campus-pill', { hasText: north })).toHaveCount(1);
 
-  // The shared series lists all four, or one campus's two.
-  await visitor.goto(`/?p=${seriesId}`);
-  await expect(visitor.locator('.sermon-suite-in-series .gcc-sermon-card')).toHaveCount(4);
-  await visitor.locator('.ss-campus-filter a', { hasText: south }).click();
-  await expect(visitor.locator('.ss-campus-filter a[aria-current="page"]')).toHaveText(south);
-  await expect(visitor.locator('.sermon-suite-in-series .gcc-sermon-card')).toHaveCount(2);
-  await expect(visitor.locator('.sermon-suite-in-series .gcc-card-campus').first()).toHaveText(south);
+  // The shared series lists all four, or one campus's two. In another fresh
+  // tab: following a link stalls animation frames in this one too.
+  const browse = await page.context().newPage();
+  await browse.goto(`/?p=${seriesId}`);
+  await expect(browse.locator('.sermon-suite-in-series .gcc-sermon-card')).toHaveCount(4);
+  await browse.locator('.ss-campus-filter a', { hasText: south }).click();
+  await expect(browse.locator('.ss-campus-filter a[aria-current="page"]')).toHaveText(south);
+  await expect(browse.locator('.sermon-suite-in-series .gcc-sermon-card')).toHaveCount(2);
+  await expect(browse.locator('.sermon-suite-in-series .gcc-card-campus').first()).toHaveText(south);
 
   // The editor shows the link too, so a wrong or missing match is visible there.
   await page.goto(`/wp-admin/admin.php?page=ss-edit-sermon&post_id=${ids.n2}`);
@@ -257,6 +260,109 @@ test('a series filled through the API lists every message and keeps the visitor\
   await expect(page.locator('.ss-nav-prev .ss-nav-title')).toHaveText(plan[0].title);
   await expect(page.locator('.ss-nav-next .ss-nav-title')).toHaveText(plan[3].title);
   expect(await page.locator('.ss-back-link').getAttribute('href')).toContain(`campus=${northSlug}`);
+});
+
+// Campuses don't always title the week's message alike. Inside a shared series
+// the same weekend is the same message, so the versions link anyway; outside
+// it, a different title on the same weekend is a different message.
+test('campus versions in one series link even when their titles differ', async ({ page }) => {
+  const nonce = await nonceFor(page);
+  const runId = Date.now();
+  const north = `North ${runId}`, south = `South ${runId}`, east = `East ${runId}`;
+  const seriesName = `Renamed Run ${runId}`;
+  const plan = [
+    { key: 'n', campus: north, date: '2015-03-07', sermon_title: `Making Room ${runId}`, series_name: seriesName },
+    { key: 's', campus: south, date: '2015-03-08', sermon_title: `Hospitality Starts Here ${runId}`, series_name: seriesName },
+    { key: 'e', campus: east,  date: '2015-03-08', sermon_title: `A Word for Lent ${runId}` },
+  ];
+  const ids = {};
+  for (const { key, ...payload } of plan) {
+    const body = await (await publish(page, nonce, payload)).json();
+    expect(body.status, `${key} should be a new sermon`).toBe('created');
+    ids[key] = body.post_id;
+  }
+
+  await page.goto(`/?p=${ids.n}`);
+  await expect(page.locator('.ss-campus-switch a.ss-campus-pill', { hasText: south }), 'same series and weekend should link')
+    .toHaveCount(1);
+  await expect(page.locator('.ss-campus-switch a.ss-campus-pill', { hasText: east }), 'a different message outside the series must not link')
+    .toHaveCount(0);
+  await page.goto(`/?p=${ids.s}`);
+  await expect(page.locator('.ss-campus-switch a.ss-campus-pill', { hasText: north })).toHaveCount(1);
+});
+
+// A series the API creates for an undated sermon has no start date. Series are
+// listed newest first by start date, and that sort used to drop any series
+// without one, so it never reached the sermons page or the series endpoint.
+test('a series with no start date still lists on the sermons page', async ({ page }) => {
+  const nonce = await nonceFor(page);
+  const runId = Date.now();
+  const seriesName = `Undated Series ${runId}`;
+  const body = await (await publish(page, nonce, { sermon_title: `Undated ${runId}`, series_name: seriesName })).json();
+  expect(body.status).toBe('created');
+
+  await page.goto('/sermons/');
+  await expect(page.locator('.gcc-archive-wrap .gcc-series-card', { hasText: seriesName })).toHaveCount(1);
+  const series = await (await page.request.get('/wp-json/sermon-suite/v1/series?per_page=100')).json();
+  expect(series.map((s) => s.title), 'the series endpoint lists it too').toContain(seriesName);
+});
+
+// The sermons page ([ss_latest_hero] + [ss_sermon_archive] in the fixture) gets
+// one All / campus row. Picking a campus narrows the latest message and the
+// series to what that campus heard, and the series links keep the campus.
+test('the sermons page switches between campuses', async ({ page }) => {
+  test.setTimeout(120_000);
+  const nonce = await nonceFor(page);
+  const runId = Date.now();
+  const hill = `Hill ${runId}`, vale = `Vale ${runId}`;
+  const hillSlug = hill.toLowerCase().replace(' ', '-'), valeSlug = vale.toLowerCase().replace(' ', '-');
+  const shared = `Shared Run ${runId}`, hillOnly = `Hill Only ${runId}`;
+  const plan = [
+    { campus: hill, date: '2013-05-04', sermon_title: `Shared Start ${runId}`, series_name: shared },
+    { campus: vale, date: '2013-05-05', sermon_title: `Shared Start ${runId}`, series_name: shared },
+    { campus: hill, date: '2013-05-11', sermon_title: `Hill Week ${runId}`, series_name: hillOnly },
+    // Newer than the fixture's sermons, so it is Hill's latest message. Removed
+    // at the end so the hero the other suites check is left as it was.
+    { campus: hill, date: '2026-06-07', sermon_title: `Hill Latest ${runId}` },
+  ];
+  const ids = [];
+  for (const body of plan) {
+    const res = await (await publish(page, nonce, body)).json();
+    expect(res.status).toBe('created');
+    ids.push(res.post_id);
+  }
+
+  const hero = page.locator('.gcc-hero-title');
+  const card = (name) => page.locator('.gcc-archive-wrap .gcc-series-card', { hasText: name });
+  try {
+    await page.goto('/sermons/');
+    const row = page.locator('.ss-campus-tabs');
+    await expect(row, 'one campus row for the hero and the archive together').toHaveCount(1);
+    await expect(row.locator('.gcc-tag.active')).toHaveText('All');
+    await expect(hero).toHaveText(plan[3].sermon_title);
+    await expect(card(shared).locator('.gcc-series-card-count')).toHaveText('2 messages');
+
+    // Vale: Hill's newer message and Hill's own series drop out.
+    await row.locator('.gcc-tag', { hasText: vale }).click();
+    await expect(page).toHaveURL(new RegExp(`campus=${valeSlug}`));
+    await expect(page.locator('.ss-campus-tabs .gcc-tag.active')).toHaveText(vale);
+    await expect(hero).not.toHaveText(plan[3].sermon_title);
+    await expect(card(shared).locator('.gcc-series-card-count')).toHaveText('1 message');
+    await expect(card(hillOnly)).toHaveCount(0);
+
+    // Hill: its own series is back, and the shared series opens on Hill's run.
+    await page.goto(`/sermons/?campus=${hillSlug}`);
+    await expect(hero).toHaveText(plan[3].sermon_title);
+    await expect(card(hillOnly)).toHaveCount(1);
+    const href = await card(shared).getAttribute('href');
+    expect(href).toContain(`campus=${hillSlug}`);
+    await page.goto(href);
+    await expect(page.locator('.sermon-suite-in-series .gcc-sermon-card')).toHaveCount(1);
+    expect(await page.locator('.ss-back-link').getAttribute('href'), '"All Series" returns to Hill')
+      .toContain(`campus=${hillSlug}`);
+  } finally {
+    await page.request.delete(`/wp-json/wp/v2/ss_sermon/${ids[3]}?force=true`, { headers: { 'X-WP-Nonce': nonce } });
+  }
 });
 
 // A single-campus church can switch campuses off in Settings so the campus row,

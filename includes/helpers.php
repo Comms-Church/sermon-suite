@@ -182,6 +182,82 @@ function ss_requested_campus( $series_id ) {
 }
 
 /**
+ * Campuses with sermons, by name, for a visitor to choose between: empty
+ * unless campuses are switched on and there are at least two.
+ */
+function ss_site_campuses() {
+    static $list = null;
+    if ( $list === null ) {
+        $terms = ss_campuses_enabled() ? get_terms( [ 'taxonomy' => 'ss_campus', 'hide_empty' => true, 'orderby' => 'name' ] ) : [];
+        $list  = ( is_wp_error( $terms ) || count( $terms ) < 2 ) ? [] : $terms;
+    }
+    return $list;
+}
+
+/**
+ * The campus a visitor picked (?campus=) on the sermons page, or null for all
+ * campuses. Unlike ss_requested_campus() it isn't tied to one series.
+ */
+function ss_visitor_campus() {
+    if ( ! isset( $_GET['campus'] ) ) return null;
+    $want = sanitize_title( wp_unslash( $_GET['campus'] ) );
+    foreach ( ss_site_campuses() as $c ) {
+        if ( $c->slug === $want ) return $c;
+    }
+    return null;
+}
+
+/**
+ * A series' sermons as one campus sees them: its own and those for all
+ * campuses. A series assigned to other campuses only keeps the sermons that
+ * are explicitly at this one, so "Who Do You Say Jesus Is? – Q" doesn't turn
+ * up under Willow Street on the strength of an all-campus week.
+ */
+function ss_series_sermons_at( $series_id, $campus ) {
+    $sermons = ss_get_series_sermons( $series_id, $campus->term_id );
+    $own     = wp_get_post_terms( $series_id, 'ss_campus', [ 'fields' => 'ids' ] );
+    if ( $own && ! is_wp_error( $own ) && ! in_array( $campus->term_id, array_map( 'intval', $own ), true ) ) {
+        $sermons = array_values( array_filter( $sermons, function ( $s ) use ( $campus ) {
+            $c = ss_sermon_campus( $s->ID );
+            return $c && $c->term_id === $campus->term_id;
+        } ) );
+    }
+    return $sermons;
+}
+
+/**
+ * The All / campus switch for the sermons page. [ss_latest_hero] and
+ * [ss_sermon_archive] each show it unless one already has on this page, so a
+ * page with both gets one row, above whichever comes first;
+ * [ss_campus_switch] places it by hand and always shows. Empty until there
+ * are two campuses to choose between.
+ */
+function ss_campus_switch( $always = false ) {
+    $campuses = ss_site_campuses();
+    if ( ! $campuses || ( ! $always && ! empty( $GLOBALS['ss_campus_switch_shown'] ) ) ) return '';
+    $GLOBALS['ss_campus_switch_shown'] = true;
+    $current = ss_visitor_campus();
+    ob_start(); ?>
+    <nav class="gcc-filter-bar ss-campus-tabs" aria-label="Campus">
+        <div class="gcc-filter-label">Campus:</div>
+        <div class="gcc-filter-tags">
+            <a href="<?php echo esc_url( remove_query_arg( 'campus' ) ); ?>"
+               class="gcc-tag <?php echo $current ? '' : 'active'; ?>"<?php echo $current ? '' : ' aria-current="true"'; ?>>All</a>
+            <?php foreach ( $campuses as $c ) : $on = $current && $current->term_id === $c->term_id; ?>
+            <a href="<?php echo esc_url( add_query_arg( 'campus', $c->slug ) ); ?>"
+               class="gcc-tag <?php echo $on ? 'active' : ''; ?>"<?php echo $on ? ' aria-current="true"' : ''; ?>><?php echo esc_html( $c->name ); ?></a>
+            <?php endforeach; ?>
+        </div>
+    </nav>
+    <?php
+    return ob_get_clean();
+}
+// Anything rendered for the <head> (an SEO plugin building a description from
+// the content, say) mustn't use up the page's one switch.
+add_action( 'wp_head', function () { unset( $GLOBALS['ss_campus_switch_shown'] ); }, PHP_INT_MAX );
+add_action( 'wp_body_open', function () { unset( $GLOBALS['ss_campus_switch_shown'] ); }, PHP_INT_MAX );
+
+/**
  * While one campus's view of a shared series is on screen, links to sermons
  * for all campuses (no campus of their own) carry ?campus=, so their page keeps
  * that campus's run of the series: its position, previous and next. Pass null
@@ -231,10 +307,13 @@ function ss_title_key( $title ) {
 }
 
 /**
- * The same message preached at other campuses: published sermons whose titles
- * match (by ss_title_key) within two days of this one, so a Saturday campus
- * and a Sunday campus pair up. One per campus, by campus name. Computed on
- * each request rather than stored, so fixing a title or date fixes the links.
+ * The same message preached at other campuses: published sermons within two
+ * days of this one (so a Saturday campus and a Sunday campus pair up) whose
+ * titles match by ss_title_key, or that sit in the same series, which covers
+ * a campus that names the week's message its own way. A title match wins over
+ * a series-only match; between equals, the nearer date wins. One per campus,
+ * by campus name. Computed on each request rather than stored, so fixing a
+ * title, date or series fixes the links.
  *
  * @return array[] Each [ 'campus' => WP_Term, 'post' => WP_Post ].
  */
@@ -245,7 +324,8 @@ function ss_get_other_campus_versions( $sermon_id ) {
     $campus = ss_sermon_campus( $sermon_id );
     $when   = strtotime( (string) get_post_meta( $sermon_id, '_ss_sermon_date', true ) );
     $key    = ss_title_key( get_post_field( 'post_title', $sermon_id ) );
-    if ( ! $campus || ! $when || $key === '' ) return $cache[ $sermon_id ] = [];
+    $series = (int) get_post_meta( $sermon_id, '_ss_series_id', true );
+    if ( ! $campus || ! $when || ( $key === '' && ! $series ) ) return $cache[ $sermon_id ] = [];
 
     $candidates = get_posts([
         'post_type'      => 'ss_sermon',
@@ -261,15 +341,38 @@ function ss_get_other_campus_versions( $sermon_id ) {
         'tax_query'      => [[ 'taxonomy' => 'ss_campus', 'operator' => 'EXISTS' ]],
     ]);
 
-    $found = [];
+    $found = $rank = [];
     foreach ( $candidates as $c ) {
         $cc = ss_sermon_campus( $c->ID );
-        if ( ! $cc || $cc->term_id === $campus->term_id || isset( $found[ $cc->term_id ] ) ) continue;
-        if ( ss_title_key( $c->post_title ) !== $key ) continue;
+        if ( ! $cc || $cc->term_id === $campus->term_id ) continue;
+        $by_title  = $key !== '' && ss_title_key( $c->post_title ) === $key;
+        $by_series = $series && (int) get_post_meta( $c->ID, '_ss_series_id', true ) === $series;
+        if ( ! $by_title && ! $by_series ) continue;
+        // Lower is better: a title match first, then the nearer date.
+        $r = [ $by_title ? 0 : 1, abs( strtotime( (string) get_post_meta( $c->ID, '_ss_sermon_date', true ) ) - $when ) ];
+        if ( isset( $rank[ $cc->term_id ] ) && $rank[ $cc->term_id ] <= $r ) continue;
+        $rank[ $cc->term_id ]  = $r;
         $found[ $cc->term_id ] = [ 'campus' => $cc, 'post' => $c ];
     }
     uasort( $found, function ( $a, $b ) { return strcasecmp( $a['campus']->name, $b['campus']->name ); } );
     return $cache[ $sermon_id ] = array_values( $found );
+}
+
+/**
+ * Query args that order series by start date, newest first, while keeping
+ * series that have none yet. A plain meta_key orderby joins on the key and
+ * silently drops them, which hid every series the publish API created before
+ * it started recording a start date. Merges with a meta_query already in $args.
+ */
+function ss_series_by_start_date( $args = [] ) {
+    $start = [
+        'relation' => 'OR',
+        'ss_start' => [ 'key' => '_ss_series_start_date', 'compare' => 'EXISTS' ],
+        [ 'key' => '_ss_series_start_date', 'compare' => 'NOT EXISTS' ],
+    ];
+    $args['meta_query'] = empty( $args['meta_query'] ) ? $start : [ 'relation' => 'AND', $start, $args['meta_query'] ];
+    $args['orderby']    = [ 'ss_start' => 'DESC', 'date' => 'DESC' ];
+    return $args;
 }
 
 /**
@@ -280,11 +383,8 @@ function ss_get_all_series( $args = [] ) {
         'post_type'      => 'ss_series',
         'posts_per_page' => -1,
         'post_status'    => 'publish',
-        'meta_key'       => '_ss_series_start_date',
-        'orderby'        => 'meta_value',
-        'order'          => 'DESC',
     ];
-    return get_posts( wp_parse_args($args, $defaults) );
+    return get_posts( ss_series_by_start_date( wp_parse_args($args, $defaults) ) );
 }
 
 /**

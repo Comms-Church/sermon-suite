@@ -188,6 +188,11 @@ function ss_rest_publish_sermon( WP_REST_Request $request ) {
                 delete_post_meta($post_id, '_ss_series_order');
             }
             update_post_meta($post_id, '_ss_series_id', (int)$series_id);
+            // A new series starts on its first sermon's date, so it sorts into
+            // place on the sermons page; a date set in the editor is kept.
+            if ( $date && ! get_post_meta($series_id, '_ss_series_start_date', true) ) {
+                update_post_meta($series_id, '_ss_series_start_date', $date);
+            }
             if ( ! (int) get_post_meta($post_id, '_ss_series_order', true) ) {
                 ss_list_renumber_series( (int) $series_id );
             }

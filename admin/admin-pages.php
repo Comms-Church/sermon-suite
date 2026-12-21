@@ -107,6 +107,12 @@ function sermon_suite_admin_dashboard() {
                     <td><code>[ss_sermon_archive]</code></td>
                     <td>Full sermon archive with series blocks and topic filter bar. Use on your /sermons page.</td>
                 </tr>
+                <?php if ( ss_campuses_enabled() ) : ?>
+                <tr>
+                    <td><code>[ss_campus_switch]</code></td>
+                    <td>All / campus buttons for the sermons page. The latest-message hero and the archive show them on their own; use this to place them yourself.</td>
+                </tr>
+                <?php endif; ?>
                 <tr>
                     <td><code>[ss_series_grid columns="3"]</code></td>
                     <td>Grid of series cards. Add <code>featured="true"</code> to show only featured series.</td>

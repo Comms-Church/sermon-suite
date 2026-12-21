@@ -4,6 +4,13 @@ if ( ! defined( 'ABSPATH' ) ) exit;
 add_shortcode( 'ss_sermon_archive', 'ss_sc_sermon_archive' );
 
 /**
+ * [ss_campus_switch] — the All / campus row for the sermons page, placed by
+ * hand (the hero and archive show it on their own otherwise). Picking a
+ * campus reloads the page with ?campus=, which the hero and archive follow.
+ */
+add_shortcode( 'ss_campus_switch', function () { return ss_campus_switch( true ); } );
+
+/**
  * [ss_sermon_archive] — Series archive with optional topic filter.
  *
  * Atts:
@@ -13,6 +20,7 @@ add_shortcode( 'ss_sermon_archive', 'ss_sc_sermon_archive' );
  *   featured_first = true | false
  *   count          = -1               (max series to show)
  *   sermons_per_series = 5            (list mode: sermon rows shown per series before "View all" link)
+ *   campus_switch  = true | false     (All / campus row, with two or more campuses; ?campus= filters either way)
  */
 function ss_sc_sermon_archive( $atts ) {
     $atts = shortcode_atts([
@@ -24,7 +32,12 @@ function ss_sc_sermon_archive( $atts ) {
         'sermons_per_series' => 5,
         'category'           => '',   // ss_series_category slug — filter to one category
         'campus'             => '',   // ss_campus slug
+        'campus_switch'      => 'true',
     ], $atts);
+
+    // The visitor's campus (?campus=): only series that campus preached in,
+    // counted and listed as that campus heard them.
+    $view_campus = ss_visitor_campus();
 
     $topics        = get_terms(['taxonomy'=>'ss_topic','hide_empty'=>true,'orderby'=>'name']);
     $current_topic = isset($_GET['topic']) ? sanitize_text_field($_GET['topic']) : '';
@@ -61,6 +74,22 @@ function ss_sc_sermon_archive( $atts ) {
     }
     $series_list = ss_get_all_series($query_args);
 
+    $series_sermons = [];
+    foreach ( $series_list as $s ) {
+        $series_sermons[ $s->ID ] = $view_campus ? ss_series_sermons_at( $s->ID, $view_campus ) : ss_get_series_sermons( $s->ID );
+    }
+    if ( $view_campus ) {
+        $series_list = array_values( array_filter( $series_list, function ( $s ) use ( $series_sermons ) {
+            return ! empty( $series_sermons[ $s->ID ] );
+        } ) );
+    }
+    // Series links keep the campus, so the series page and its way back follow it.
+    $series_link = function ( $series_id ) use ( $view_campus ) {
+        $url = get_permalink( $series_id );
+        return $view_campus ? add_query_arg( 'campus', $view_campus->slug, $url ) : $url;
+    };
+    ss_link_campus( $view_campus );
+
     // Featured first
     if ( $atts['featured_first'] !== 'false' ) {
         usort($series_list, function($a, $b) {
@@ -77,6 +106,8 @@ function ss_sc_sermon_archive( $atts ) {
     ob_start();
     ?>
     <div class="gcc-archive-wrap gcc-archive-<?php echo $layout; ?>">
+
+        <?php if ( $atts['campus_switch'] !== 'false' ) echo ss_campus_switch(); ?>
 
         <?php if ( $atts['show_filter'] !== 'false' && !empty($topics) ) : ?>
         <div class="gcc-filter-bar">
@@ -95,7 +126,7 @@ function ss_sc_sermon_archive( $atts ) {
         <?php endif; ?>
 
         <?php if ( empty($series_list) ) : ?>
-        <p class="gcc-no-results">No series found<?php echo $current_topic ? ' for this topic' : ''; ?>.</p>
+        <p class="gcc-no-results">No series found<?php echo $current_topic ? ' for this topic' : ''; ?><?php echo $view_campus ? ' at ' . esc_html( $view_campus->name ) : ''; ?>.</p>
 
         <?php elseif ( $layout === 'grid' ) : ?>
         <!-- ── GRID LAYOUT ── -->
@@ -104,11 +135,11 @@ function ss_sc_sermon_archive( $atts ) {
                 $img      = ss_get_series_image($series->ID, 'sm') ?: ss_get_series_image($series->ID, 'lg');
                 $start    = get_post_meta($series->ID, '_ss_series_start_date', true);
                 $end      = get_post_meta($series->ID, '_ss_series_end_date',   true);
-                $count    = count(ss_get_series_sermons($series->ID));
+                $count    = count($series_sermons[ $series->ID ]);
                 $featured = get_post_meta($series->ID, '_ss_series_featured',   true);
                 $desc     = get_the_excerpt($series) ?: wp_trim_words(strip_tags($series->post_content), 18);
             ?>
-            <a href="<?php echo esc_url(get_permalink($series->ID)); ?>"
+            <a href="<?php echo esc_url($series_link($series->ID)); ?>"
                class="gcc-series-card <?php echo $featured ? 'gcc-series-card--featured' : ''; ?>">
                 <div class="gcc-series-card-img">
                     <?php if ($img) : ?>
@@ -146,7 +177,7 @@ function ss_sc_sermon_archive( $atts ) {
                 $img      = ss_get_series_image($series->ID, 'lg') ?: ss_get_series_image($series->ID, 'sm');
                 $start    = get_post_meta($series->ID, '_ss_series_start_date', true);
                 $end      = get_post_meta($series->ID, '_ss_series_end_date',   true);
-                $sermons  = ss_get_series_sermons($series->ID);
+                $sermons  = $series_sermons[ $series->ID ];
                 $total    = count($sermons);
                 $featured = get_post_meta($series->ID, '_ss_series_featured', true);
                 $desc     = get_the_excerpt($series) ?: wp_trim_words(strip_tags($series->post_content), 30);
@@ -157,7 +188,7 @@ function ss_sc_sermon_archive( $atts ) {
                 <!-- Series header row -->
                 <div class="gcc-series-block-header">
                     <?php if ($img) : ?>
-                    <a href="<?php echo esc_url(get_permalink($series->ID)); ?>" class="gcc-series-block-img-wrap">
+                    <a href="<?php echo esc_url($series_link($series->ID)); ?>" class="gcc-series-block-img-wrap">
                         <img src="<?php echo esc_url($img); ?>"
                              alt="<?php echo esc_attr(get_the_title($series)); ?>"
                              loading="lazy" class="gcc-series-block-img" />
@@ -168,7 +199,7 @@ function ss_sc_sermon_archive( $atts ) {
                         <span class="gcc-series-inline-badge">Featured</span>
                         <?php endif; ?>
                         <h2 class="gcc-series-block-title">
-                            <a href="<?php echo esc_url(get_permalink($series->ID)); ?>">
+                            <a href="<?php echo esc_url($series_link($series->ID)); ?>">
                                 <?php echo esc_html(get_the_title($series)); ?>
                             </a>
                         </h2>
@@ -213,7 +244,7 @@ function ss_sc_sermon_archive( $atts ) {
                     <?php endforeach; ?>
 
                     <?php if ($total > $sps) : ?>
-                    <a href="<?php echo esc_url(get_permalink($series->ID)); ?>" class="gcc-series-view-all">
+                    <a href="<?php echo esc_url($series_link($series->ID)); ?>" class="gcc-series-view-all">
                         View all <?php echo $total; ?> messages in this series <?php echo ss_icon( 'arrow-right', 12 ); ?>
                     </a>
                     <?php endif; ?>
@@ -227,6 +258,7 @@ function ss_sc_sermon_archive( $atts ) {
 
     </div>
     <?php
+    ss_link_campus( null );
     return ob_get_clean();
 }
 
@@ -693,8 +725,12 @@ function ss_sc_latest_hero( $atts ) {
         'watch_label' => 'Watch the Message',
         'guide_label' => 'Discussion Guide',
         'notes_label' => 'Sermon Notes',
+        'campus_switch' => 'true',
     ], $atts);
 
+    // With a campus picked (?campus=), that campus's latest: its own message or
+    // one for all campuses.
+    $view_campus = ss_visitor_campus();
     $sermons = get_posts([
         'post_type'      => 'ss_sermon',
         'post_status'    => 'publish',
@@ -702,9 +738,16 @@ function ss_sc_latest_hero( $atts ) {
         'meta_key'       => '_ss_sermon_date',
         'orderby'        => 'meta_value',
         'order'          => 'DESC',
+        'tax_query'      => $view_campus ? [ [
+            'relation' => 'OR',
+            [ 'taxonomy' => 'ss_campus', 'field' => 'term_id', 'terms' => $view_campus->term_id ],
+            [ 'taxonomy' => 'ss_campus', 'operator' => 'NOT EXISTS' ],
+        ] ] : [],
     ]);
 
-    if ( empty($sermons) ) return '';
+    $switch = $atts['campus_switch'] !== 'false' ? ss_campus_switch() : '';
+    if ( empty($sermons) ) return $switch;
+    ss_link_campus( $view_campus );
 
     $sermon     = $sermons[0];
     $sermon_id  = $sermon->ID;
@@ -719,12 +762,15 @@ function ss_sc_latest_hero( $atts ) {
     $desc       = get_the_excerpt($sermon_id) ?: wp_trim_words(strip_tags($sermon->post_content), 35);
     $resources  = ss_get_sermon_resources($sermon_id);
     $permalink  = get_permalink($sermon_id);
+    $series_url = $series_id ? ss_series_url($series_id, $view_campus) : '';
+    ss_link_campus( null );
 
     $study          = ss_sermon_study_link($sermon_id, $atts['guide_label'], $atts['notes_label']);
     $resources      = ss_resources_without_study($resources, $study);
     $resource_slots = $study ? 1 : 2;
 
     ob_start();
+    echo $switch;
     ?>
     <?php /* The thumbnail sits in its own frame, never behind the text: custom
              YouTube thumbnails carry their own titles, and overlaid text clashes
@@ -742,7 +788,7 @@ function ss_sc_latest_hero( $atts ) {
 
                 <?php if ($series) : ?>
                 <div class="gcc-hero-series">
-                    <a href="<?php echo get_permalink($series_id); ?>">
+                    <a href="<?php echo esc_url($series_url); ?>">
                         <?php echo esc_html($series->post_title); ?>
                     </a>
                 </div>

@@ -121,9 +121,6 @@ function ss_rest_get_series( $request ) {
         'post_status'    => 'publish',
         'posts_per_page' => $request['per_page'],
         'paged'          => $request['page'],
-        'meta_key'       => '_ss_series_start_date',
-        'orderby'        => 'meta_value',
-        'order'          => 'DESC',
     ];
 
     $tax_query = [];
@@ -159,7 +156,7 @@ function ss_rest_get_series( $request ) {
         ]];
     }
 
-    $query = new WP_Query($args);
+    $query = new WP_Query( ss_series_by_start_date( $args ) );
     $data  = [];
 
     foreach ( $query->posts as $series ) {

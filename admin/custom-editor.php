@@ -557,7 +557,7 @@ function ss_render_sermon_editor() {
                                 <?php endforeach; ?>
                             </ul>
                             <?php else : ?>
-                            <span style="color:#888;">Not linked to another campus yet. Sermons link up when their titles match and their dates are within two days of each other.</span>
+                            <span style="color:#888;">Not linked to another campus yet. Sermons link up when their dates are within two days of each other and they have the same title or are in the same series.</span>
                             <?php endif; ?>
                         </div>
                         <?php endif; ?>
