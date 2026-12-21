@@ -19,7 +19,15 @@ function sermon_suite_admin_menu() {
     add_submenu_page( 'sermon-suite', 'All Series',  'All Series',  'edit_posts',        'edit.php?post_type=ss_series', '' );
     add_submenu_page( 'sermon-suite', 'Add Series',  'Add Series',  'edit_posts',        'ss-add-series',  'ss_render_series_editor' );
     add_submenu_page( 'sermon-suite', 'Categories',  'Categories',  'manage_categories', 'edit-tags.php?taxonomy=ss_series_category&post_type=ss_series', '' );
-    if ( ss_campuses_enabled() ) {
+    // Settings are saved inside the Settings page, after this menu is built, so
+    // a campus choice being saved right now is read from the request. Without
+    // this the Campuses item only turned up one page later.
+    $campuses_menu = ss_campuses_enabled();
+    if ( isset( $_POST['sermon_suite_settings_save'], $_POST['_wpnonce'] ) && current_user_can( 'manage_options' )
+         && wp_verify_nonce( sanitize_key( wp_unslash( $_POST['_wpnonce'] ) ), 'sermon_suite_settings' ) ) {
+        $campuses_menu = ! empty( $_POST['multi_campus'] );
+    }
+    if ( $campuses_menu ) {
         add_submenu_page( 'sermon-suite', 'Campuses',    'Campuses',    'manage_categories', 'edit-tags.php?taxonomy=ss_campus&post_type=ss_series', '' );
     }
     add_submenu_page( 'sermon-suite', 'Speakers',    'Speakers',    'manage_categories', 'edit-tags.php?taxonomy=ss_speaker&post_type=ss_sermon', '' );
@@ -131,6 +139,46 @@ function sermon_suite_admin_dashboard() {
         </div>
     </div>
     <?php
+}
+
+/**
+ * Where campus setup stands, under the Campuses setting, so switching it on
+ * says what to do next: add campuses, then give sermons their campus. Nothing
+ * reaches visitors until two campuses each have a sermon, and without this
+ * the setting looked as if it did nothing.
+ */
+function ss_campus_setup_status() {
+    $campuses = get_terms( [ 'taxonomy' => 'ss_campus', 'hide_empty' => false, 'orderby' => 'name' ] );
+    if ( is_wp_error( $campuses ) ) $campuses = [];
+    $manage  = admin_url( 'edit-tags.php?taxonomy=ss_campus&post_type=ss_series' );
+    $sermons = admin_url( 'edit.php?post_type=ss_sermon' );
+
+    // Sermons only: a campus term's own count includes series too.
+    $counts = [];
+    $in_use = 0;
+    foreach ( $campuses as $c ) {
+        $q = new WP_Query( [
+            'post_type'      => 'ss_sermon',
+            'post_status'    => 'publish',
+            'posts_per_page' => 1,
+            'fields'         => 'ids',
+            'tax_query'      => [ [ 'taxonomy' => 'ss_campus', 'field' => 'term_id', 'terms' => $c->term_id ] ],
+        ] );
+        $n = (int) $q->found_posts;
+        if ( $n ) $in_use++;
+        $counts[] = esc_html( $c->name ) . ': ' . $n . ' sermon' . ( $n === 1 ? '' : 's' );
+    }
+
+    if ( count( $campuses ) < 2 ) {
+        $step = 'Next: add your campuses (at least two) under <strong>Sermons → Campuses</strong>. <a href="' . esc_url( $manage ) . '">Add campuses →</a>';
+    } elseif ( $in_use < 2 ) {
+        $step = 'Next: open each sermon and pick its campus in the <strong>Campus</strong> box. Leave it empty for a message every campus shares. '
+              . 'Visitors see campus buttons once two campuses each have a sermon. <a href="' . esc_url( $sermons ) . '">All Sermons →</a>';
+    } else {
+        $step = 'Campuses are live: visitors can pick their campus on the sermons page, series pages and each sermon. <a href="' . esc_url( $manage ) . '">Manage campuses →</a>';
+    }
+    $list = $counts ? '<br><span style="color:#646970;">' . implode( ' · ', $counts ) . '</span>' : '';
+    return '<div class="notice notice-info inline ss-campus-setup" style="margin:10px 0 0;"><p>' . $step . $list . '</p></div>';
 }
 
 function sermon_suite_settings_page() {
@@ -356,6 +404,7 @@ function sermon_suite_settings_page() {
                             between each campus's version of the same message. Leave it off for a single-campus church
                             and campus options stay out of the way everywhere. Turning it off hides campuses; it doesn't delete them.
                         </p>
+                        <?php if ( ss_campuses_enabled() ) echo ss_campus_setup_status(); ?>
                     </td>
                 </tr>
                 <tr>

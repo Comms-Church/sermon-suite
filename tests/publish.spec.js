@@ -387,7 +387,17 @@ test('campuses can be switched off in Settings without losing them', async ({ pa
     const tab = await page.context().newPage();
     await tab.goto('/wp-admin/admin.php?page=sermon-suite-settings');
     await tab.locator('#ss-multi-campus').setChecked(on);
-    await Promise.all([tab.waitForLoadState('load'), tab.locator('#submit').click()]);
+    await Promise.all([tab.waitForURL(/sermon-suite-settings/), tab.waitForLoadState('load'), tab.locator('#submit').click()]);
+    await expect(tab.locator('.notice-success'), 'the save went through').toContainText('Settings saved');
+    // The page that answers the save already has the menu right: it used to
+    // lag one page behind, so a church that just switched campuses on saw no
+    // Campuses item to set them up with.
+    await expect(tab.locator('#adminmenu a[href*="taxonomy=ss_campus"]'), 'Campuses menu right after saving')
+      .toHaveCount(on ? 1 : 0);
+    // Switched on, the setting says where setup stands: here two campuses
+    // already have sermons, so it's live.
+    await expect(tab.locator('.ss-campus-setup')).toHaveCount(on ? 1 : 0);
+    if (on) await expect(tab.locator('.ss-campus-setup')).toContainText('Campuses are live');
     await tab.goto('/wp-admin/admin.php?page=sermon-suite-settings');
     await expect(tab.locator('#ss-multi-campus')).toBeChecked({ checked: on });
     await expect(tab.locator('#adminmenu a[href*="taxonomy=ss_campus"]'), 'Campuses menu follows the setting')

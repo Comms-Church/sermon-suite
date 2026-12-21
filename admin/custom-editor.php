@@ -539,7 +539,7 @@ function ss_render_sermon_editor() {
                             </select>
                             <?php else: ?>
                             <p style="margin:0;font-size:0.8rem;color:#888;">
-                                No campuses yet. <a href="<?php echo admin_url('edit-tags.php?taxonomy=ss_campus&post_type=ss_sermon'); ?>">Add campuses →</a>
+                                No campuses yet. <a href="<?php echo admin_url('edit-tags.php?taxonomy=ss_campus&post_type=ss_series'); ?>">Add campuses →</a>
                             </p>
                             <?php endif; ?>
                         </div>
