@@ -57,7 +57,7 @@ class Sermon_Suite_Updater {
     private function get_remote() {
         $cached = get_transient( $this->cache_key );
         if ( false !== $cached && $this->cache_allowed ) {
-            return $cached;
+            return is_object( $cached ) ? $cached : false; // 'none': GitHub didn't answer within the hour
         }
 
         $url = sprintf(
@@ -77,13 +77,13 @@ class Sermon_Suite_Updater {
             || 200 !== wp_remote_retrieve_response_code( $response )
             || empty( wp_remote_retrieve_body( $response ) ) ) {
             // Cache the failure briefly so we don't hammer the API.
-            set_transient( $this->cache_key, false, HOUR_IN_SECONDS );
+            set_transient( $this->cache_key, 'none', HOUR_IN_SECONDS );
             return false;
         }
 
         $body = json_decode( wp_remote_retrieve_body( $response ) );
         if ( empty( $body->tag_name ) ) {
-            set_transient( $this->cache_key, false, HOUR_IN_SECONDS );
+            set_transient( $this->cache_key, 'none', HOUR_IN_SECONDS );
             return false;
         }
 
@@ -199,7 +199,10 @@ class Sermon_Suite_Updater {
             return $transient;
         }
 
-        if ( version_compare( $this->version, $remote->version, '<' ) ) {
+        // The version on disk: during an update, the running code is still the old one.
+        $installed = $transient->checked[ $this->plugin_basename ] ?? $this->version;
+
+        if ( version_compare( $installed, $remote->version, '<' ) ) {
             $item              = new stdClass();
             $item->slug        = $this->plugin_slug;
             $item->plugin      = $this->plugin_basename;
@@ -213,9 +216,10 @@ class Sermon_Suite_Updater {
             $item              = new stdClass();
             $item->slug        = $this->plugin_slug;
             $item->plugin      = $this->plugin_basename;
-            $item->new_version = $this->version;
+            $item->new_version = $installed;
             $item->url         = 'https://comms.church';
             $transient->no_update[ $this->plugin_basename ] = $item;
+            unset( $transient->response[ $this->plugin_basename ] );
         }
 
         return $transient;

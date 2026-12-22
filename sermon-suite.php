@@ -3,7 +3,7 @@
  * Plugin Name: Sermon Suite
  * Plugin URI:  https://comms.church
  * Description: A modern sermon library organized by series. Includes REST API, YouTube embed, topic filtering, scripture references, and downloadable resources. Built-in CSV importer for Series Engine migration.
- * Version:     3.5.1
+ * Version:     3.5.2
  * Author:      Comms.Church
  * License:     GPL-2.0+
  * Text Domain: sermon-suite
@@ -14,7 +14,7 @@
 
 if ( ! defined( 'ABSPATH' ) ) exit;
 
-define( 'SERMON_SUITE_VERSION', '3.5.1' );
+define( 'SERMON_SUITE_VERSION', '3.5.2' );
 define( 'SERMON_SUITE_DIR',     plugin_dir_path( __FILE__ ) );
 define( 'SERMON_SUITE_URL',     plugin_dir_url( __FILE__ ) );
 define( 'SERMON_SUITE_PREFIX',  'sermon_suite' );
@@ -33,9 +33,8 @@ require_once SERMON_SUITE_DIR . 'includes/bible-data.php';
 require_once SERMON_SUITE_DIR . 'includes/sermonshots-api.php';
 require_once SERMON_SUITE_DIR . 'api/rest-api.php';
 require_once SERMON_SUITE_DIR . 'api/publish-api.php';
-if ( is_admin() ) {
-    require_once SERMON_SUITE_DIR . 'includes/updater.php';
-}
+// Always on: WordPress also looks for updates, and installs automatic ones, in the background, outside WP Admin.
+require_once SERMON_SUITE_DIR . 'includes/updater.php';
 require_once SERMON_SUITE_DIR . 'admin/admin-pages.php';
 require_once SERMON_SUITE_DIR . 'admin/custom-editor.php';
 require_once SERMON_SUITE_DIR . 'admin/importer.php';
