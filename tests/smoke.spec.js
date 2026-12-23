@@ -283,3 +283,44 @@ test.describe('Updates', () => {
     expect(await check('0.0.1')).toEqual({ offered: null, package: null, current: true });
   });
 });
+
+test.describe.serial('Private and password-protected sermons', () => {
+  let hidden;
+  test.beforeAll(async ({ playwright, baseURL }) => {
+    const request = await playwright.request.newContext({ baseURL });
+    hidden = await (await request.get('/?smoke_hidden=1')).json();
+    await request.dispose();
+  });
+  test.afterAll(async ({ playwright, baseURL }) => {
+    const request = await playwright.request.newContext({ baseURL });
+    await request.get('/?smoke_hidden=0');
+    await request.dispose();
+  });
+
+  test('stay out of the public API lists', async ({ request }) => {
+    for (const list of ['sermons', 'series']) {
+      const body = await (await request.get(`/wp-json/sermon-suite/v1/${list}?per_page=100`)).text();
+      expect(body).not.toMatch(/Private|Protected/);
+    }
+  });
+
+  test("don't play when placed on another page", async () => {
+    expect(hidden.plays).toEqual({ open: true, private: false, protected: false });
+  });
+
+  test('open in the editor only for people who can edit them', async ({ page }) => {
+    for (const [slug, id, title] of [['ss-add-sermon', hidden.ids.private, 'Private Sermon'], ['ss-add-series', hidden.ids.series, 'Private Series']]) {
+      const url = `/wp-admin/admin.php?page=${slug}&post_id=${id}`;
+      await page.goto(url);
+      expect(await page.content()).toContain(title);
+      await page.goto(`${url}&smoke_as=contributor`);
+      await expect(page.locator('.notice-error')).toContainText("don't have permission");
+      const html = await page.content();
+      expect(html).not.toContain(title);
+      expect(html).not.toContain('Hidden notes');
+      // They can still start a new one.
+      await page.goto(`/wp-admin/admin.php?page=${slug}&smoke_as=contributor`);
+      await expect(page.locator('#gcc-save-btn')).toBeVisible();
+    }
+  });
+});

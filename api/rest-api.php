@@ -119,6 +119,7 @@ function ss_rest_get_series( $request ) {
     $args = [
         'post_type'      => 'ss_series',
         'post_status'    => 'publish',
+        'has_password'   => false,
         'posts_per_page' => $request['per_page'],
         'paged'          => $request['page'],
     ];
@@ -205,6 +206,7 @@ function ss_rest_get_sermons( $request ) {
     $args = [
         'post_type'      => 'ss_sermon',
         'post_status'    => 'publish',
+        'has_password'   => false,
         'posts_per_page' => $request['per_page'],
         'paged'          => $request['page'],
         'orderby'        => $request['orderby'] === 'date' ? 'meta_value' : $request['orderby'],

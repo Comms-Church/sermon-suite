@@ -338,6 +338,8 @@ function ss_sc_sermon_player( $atts ) {
     $atts = shortcode_atts(['id' => 0], $atts);
     $id   = (int)$atts['id'];
     if ( !$id ) $id = get_the_ID();
+    // A player placed on another page shouldn't show a sermon visitors can't open.
+    if ( ( 'publish' !== get_post_status($id) && ! current_user_can('read_post', $id) ) || post_password_required($id) ) return '';
 
     $youtube_id  = ss_get_youtube_id(get_post_meta($id, '_ss_youtube_id', true));
     $scripture   = get_post_meta($id, '_ss_scripture_ref', true);

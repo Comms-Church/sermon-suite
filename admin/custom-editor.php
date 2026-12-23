@@ -211,8 +211,17 @@ function ss_ajax_save_series() {
     wp_send_json_success(['post_id'=>$post_id,'edit_url'=>admin_url('admin.php?page=ss-edit-series&post_id='.$post_id),'message'=>'Series saved.']);
 }
 
+// The menu lets in anyone who can write posts, so check the sermon or series being opened too.
+function ss_can_open_editor() {
+    $post_id = absint($_GET['post_id'] ?? 0);
+    if ( ! $post_id || ! get_post($post_id) || current_user_can('edit_post', $post_id) ) return true;
+    echo '<div class="wrap"><div class="notice notice-error"><p>You don\'t have permission to edit this item.</p></div></div>';
+    return false;
+}
+
 // ── Sermon editor page ────────────────────────────────────────────────────────
 function ss_render_sermon_editor() {
+    if ( ! ss_can_open_editor() ) return;
     wp_enqueue_media();
     ss_editor_critical_css();
 
@@ -919,6 +928,7 @@ function ss_render_sermon_editor() {
 
 // ── Series editor page ────────────────────────────────────────────────────────
 function ss_render_series_editor() {
+    if ( ! ss_can_open_editor() ) return;
     wp_enqueue_media();
     ss_editor_critical_css();
 
