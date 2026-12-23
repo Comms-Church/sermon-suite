@@ -3,7 +3,7 @@
  * Plugin Name: Sermon Suite
  * Plugin URI:  https://comms.church
  * Description: A modern sermon library organized by series. Includes REST API, YouTube embed, topic filtering, scripture references, and downloadable resources. Built-in CSV importer for Series Engine migration.
- * Version:     3.5.3
+ * Version:     3.5.4
  * Author:      Comms.Church
  * License:     GPL-2.0+
  * Text Domain: sermon-suite
@@ -14,10 +14,12 @@
 
 if ( ! defined( 'ABSPATH' ) ) exit;
 
-define( 'SERMON_SUITE_VERSION', '3.5.3' );
+define( 'SERMON_SUITE_VERSION', '3.5.4' );
 define( 'SERMON_SUITE_DIR',     plugin_dir_path( __FILE__ ) );
 define( 'SERMON_SUITE_URL',     plugin_dir_url( __FILE__ ) );
 define( 'SERMON_SUITE_PREFIX',  'sermon_suite' );
+// Raise this whenever a public address (rewrite slug or registration order) changes.
+define( 'SERMON_SUITE_REWRITE_VERSION', '1' );
 
 // Core includes
 require_once SERMON_SUITE_DIR . 'includes/post-types.php';
@@ -47,10 +49,21 @@ register_activation_hook( __FILE__,   'sermon_suite_activate' );
 register_deactivation_hook( __FILE__, 'sermon_suite_deactivate' );
 
 function sermon_suite_activate() {
+    sermon_suite_register_taxonomies(); // First: see includes/taxonomies.php.
     sermon_suite_register_post_types();
-    sermon_suite_register_taxonomies();
     sermon_suite_install_api_role();
     flush_rewrite_rules();
+    update_option( 'sermon_suite_rewrite_version', SERMON_SUITE_REWRITE_VERSION );
+}
+
+// WordPress keeps address rules in the database, and updating a plugin doesn't run its
+// activation hook, so rebuild them once when they change. On wp_loaded every other plugin
+// has registered its own addresses too.
+add_action( 'wp_loaded', 'sermon_suite_maybe_refresh_rewrites' );
+function sermon_suite_maybe_refresh_rewrites() {
+    if ( get_option( 'sermon_suite_rewrite_version' ) === SERMON_SUITE_REWRITE_VERSION ) return;
+    update_option( 'sermon_suite_rewrite_version', SERMON_SUITE_REWRITE_VERSION );
+    flush_rewrite_rules( false );
 }
 
 function sermon_suite_deactivate() {
