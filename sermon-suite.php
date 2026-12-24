@@ -3,7 +3,7 @@
  * Plugin Name: Sermon Suite
  * Plugin URI:  https://comms.church
  * Description: A modern sermon library organized by series. Includes REST API, YouTube embed, topic filtering, scripture references, and downloadable resources. Built-in CSV importer for Series Engine migration.
- * Version:     3.5.4
+ * Version:     3.5.5
  * Author:      Comms.Church
  * License:     GPL-2.0+
  * Text Domain: sermon-suite
@@ -14,12 +14,12 @@
 
 if ( ! defined( 'ABSPATH' ) ) exit;
 
-define( 'SERMON_SUITE_VERSION', '3.5.4' );
+define( 'SERMON_SUITE_VERSION', '3.5.5' );
 define( 'SERMON_SUITE_DIR',     plugin_dir_path( __FILE__ ) );
 define( 'SERMON_SUITE_URL',     plugin_dir_url( __FILE__ ) );
 define( 'SERMON_SUITE_PREFIX',  'sermon_suite' );
 // Raise this whenever a public address (rewrite slug or registration order) changes.
-define( 'SERMON_SUITE_REWRITE_VERSION', '1' );
+define( 'SERMON_SUITE_REWRITE_VERSION', '2' );
 
 // Core includes
 require_once SERMON_SUITE_DIR . 'includes/post-types.php';
@@ -62,6 +62,10 @@ function sermon_suite_activate() {
 add_action( 'wp_loaded', 'sermon_suite_maybe_refresh_rewrites' );
 function sermon_suite_maybe_refresh_rewrites() {
     if ( get_option( 'sermon_suite_rewrite_version' ) === SERMON_SUITE_REWRITE_VERSION ) return;
+    // Right after an update, some hosts still run the old includes/taxonomies.php from their
+    // cache. Rules built then come out in the old order, so wait for a visit that has the new one.
+    if ( 9 !== has_action( 'init', 'sermon_suite_register_taxonomies' ) ) return;
+    // Marked done first on purpose: if the rebuild ever fails, it fails once, not on every visit.
     update_option( 'sermon_suite_rewrite_version', SERMON_SUITE_REWRITE_VERSION );
     flush_rewrite_rules( false );
 }

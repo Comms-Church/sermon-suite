@@ -9,10 +9,14 @@ async function loginAsVolunteer(browser, baseURL) {
   const page = await context.newPage();
   await page.goto('/wp-login.php');
   const login = page.locator('#user_login');
-  await login.waitFor({ state: 'visible' });
+  // 200ms after the form loads, WordPress moves the cursor to one of the boxes, and when it
+  // picks the password box it empties it. Wait for that before typing (see auth.setup.js).
+  await page.waitForFunction(
+    () => ['user_login', 'user_pass'].includes(document.activeElement?.id), null, { timeout: 10_000 });
   await login.fill('volunteer');
   await page.locator('#user_pass').fill('volunteerpw');
   await expect(login).toHaveValue('volunteer');
+  await expect(page.locator('#user_pass')).toHaveValue('volunteerpw');
   await Promise.all([page.waitForURL(/wp-admin/), page.locator('#wp-submit').click()]);
   return { context, page };
 }

@@ -72,6 +72,15 @@ test.describe('Public addresses', () => {
     }
   });
 
+  // Some hosts serve the old files for a while after an update. The plugin must not call its
+  // address rules rebuilt until they really are, or these pages stay 404 for good.
+  test('pages open again after an update that first ran on old files', async ({ page, request }) => {
+    expect((await request.get('/?smoke_stale=1')).status()).toBe(200);
+    for (const { taxonomy } of PAGES) {
+      expect((await page.goto(links[taxonomy])).status(), taxonomy).toBe(200);
+    }
+  });
+
   test('a made-up speaker is still a 404', async ({ request }) => {
     expect((await request.get(`/sermons/speaker/nobody-${RUN}/`)).status()).toBe(404);
   });

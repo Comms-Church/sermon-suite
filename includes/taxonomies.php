@@ -4,6 +4,7 @@ if ( ! defined( 'ABSPATH' ) ) exit;
 // Before the post types (init, 10). WordPress tries address rules in the order they were
 // registered, and the sermon rules also match /sermons/speaker/jane/ (as a file attached to a
 // sermon called "speaker"), so registered first they turn every one of these pages into a 404.
+// sermon_suite_maybe_refresh_rewrites() checks for this 9.
 add_action( 'init', 'sermon_suite_register_taxonomies', 9 );
 
 function sermon_suite_register_taxonomies() {
